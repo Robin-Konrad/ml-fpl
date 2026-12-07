@@ -1,12 +1,12 @@
-fastapi
+fastapi==0.165.2
 uvicorn
 gunicorn
 requests
 apscheduler
-pandas
-numpy
-scipy
+pandas==3.1.1
+numpy==2.5.3
+scipy==1.18.1
 pulp
 xgboost==3.1.2
-scikit-learn
+scikit-learn==1.7.2
 scikit-optimize
