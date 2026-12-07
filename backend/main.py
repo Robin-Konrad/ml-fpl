@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException
 from algorithm import solve_best_team
 from ml_pipeline.predict import generate_predictions
 from ml_pipeline.build_master_dataset import run_pipeline
@@ -8,6 +8,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 import os
 import requests
 import logging
+from typing import Literal
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -171,7 +172,7 @@ def get_best_team(num_of_gw: int = 1, differential: bool = False):
     }
 
 @app.get("/api/players")
-def get_players(num_of_gw: int = 1, sort_by: str = Query("xpts", enum=["xpts","xpts_per_cost"])):
+def get_players(num_of_gw: int = 1, sort_by: Literal["xpts", "xpts_per_cost"] = "xpts"):
     if not PLAYERS:
         raise HTTPException(status_code=503, detail="player data missing")
     

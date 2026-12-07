@@ -1,7 +1,8 @@
 import pandas as pd
 import xgboost as xgb
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.metrics import mean_absolute_error , r2_score
+from sklearn.base import clone
 from skopt import BayesSearchCV
 from skopt.space import Real, Integer
 import os   
@@ -10,6 +11,7 @@ import pickle
 script_dir = os.path.dirname(os.path.abspath(__file__))
 data_path = os.path.join(script_dir, "..", "data", "training_data.csv")
 training_df = pd.read_csv(data_path)
+training_df = training_df[training_df["minutes"] > 0].copy()  
 
 # prepare data/features and split using scikitlearn
 features = [
@@ -45,14 +47,29 @@ features = [
     "last_3_bps"
 ]
 
-target = "total_points"
+target = "total_points"                       
 
-training_df = training_df[training_df["minutes"] > 0].copy()                         
+# give every (season, gameweek) a number where 0 = oldest, highest = newest
+# ngroup sorts by season_id then gameweek
+training_df["slot"] = training_df.groupby(["season_id", "gameweek"]).ngroup()
+training_df = training_df.sort_values("slot")
 
-X = training_df[features]
-y = training_df[target]
+N_TEST = 6   # test set - final 6 gameweeks
+N_VAL = 6    # validation set - the 6 gameweeks before the 6 test set gameweeks
 
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=8)
+test_start = training_df["slot"].max() - N_TEST + 1
+val_start = test_start - N_VAL
+
+test_df = training_df[training_df["slot"] >= test_start]
+val_df = training_df[(training_df["slot"] >= val_start) & (training_df["slot"] < test_start)]
+
+train_df = training_df[training_df["slot"] < val_start]
+
+
+X_train, y_train = train_df[features], train_df[target]
+X_val, y_val = val_df[features], val_df[target]
+X_test, y_test = test_df[features], test_df[target]
+
 
 # use BayesSearchCV to find best hyper parameters for the model
 search_space     = {
@@ -72,7 +89,8 @@ xgb_reg = xgb.XGBRegressor(random_state=8, n_jobs=1)
 
 opt = BayesSearchCV(
     xgb_reg,
-    search_space, cv=5,
+    search_space,
+    cv=TimeSeriesSplit(n_splits=5),
     n_iter=50,
     scoring="neg_mean_squared_error",
     random_state=8,
@@ -82,25 +100,33 @@ opt = BayesSearchCV(
 opt.fit(X_train, y_train)
 
 # use the best params found along with early stopping rounds to get final model
-final_model = xgb.XGBRegressor(
+model = xgb.XGBRegressor(
     **opt.best_params_,
     random_state=8,
     n_jobs=-1,
     early_stopping_rounds=50 
 )
 
-final_model.fit(
+model.fit(
     X_train, y_train,
-    eval_set=[(X_test, y_test)],
+    eval_set=[(X_val, y_val)],
     verbose=False
 )
 
-preds = final_model.predict(X_test)
+preds = model.predict(X_test)
 mae = mean_absolute_error(y_test, preds)
 r2 = r2_score(y_test, preds)
 
 print(f"mae: {mae}")
 print(f"r2:  {r2}")
+
+# add the test and val splits back in for the final model
+final_params = {**opt.best_params_, "n_estimators": model.best_iteration + 1}
+final_model = xgb.XGBRegressor(**final_params, random_state=8, n_jobs=-1)
+
+X_all = pd.concat([X_train, X_val, X_test])
+y_all = pd.concat([y_train, y_val, y_test])
+final_model.fit(X_all, y_all)
 
 # save model
 model_dir = os.path.join(script_dir, "..", "models")
@@ -110,7 +136,6 @@ if not os.path.exists(model_dir):
 model_path = os.path.join(model_dir, "fpl_xgboost.pkl")
 with open(model_path, "wb") as f:
     pickle.dump(final_model, f)
-
 
 
 

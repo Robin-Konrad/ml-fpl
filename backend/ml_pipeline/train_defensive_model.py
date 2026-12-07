@@ -1,12 +1,14 @@
 import pandas as pd
 import xgboost as xgb
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import TimeSeriesSplit
 from sklearn.metrics import mean_absolute_error , r2_score
+from sklearn.base import clone
 from skopt import BayesSearchCV
 from sklearn.multioutput import MultiOutputRegressor
 from skopt.space import Real, Integer
 import os   
 import pickle
+
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 data_path = os.path.join(script_dir, "..", "data", "defensive_training_data.csv")
@@ -50,10 +52,18 @@ features = [
 
 targets = ["cbit", "recoveries"]
 
-X = training_df[features]
-y = training_df[targets]
+# sort by kickoff time
+training_df["kickoff_dt"] = pd.to_datetime(training_df["kickoff_time"], errors="coerce")
+training_df = training_df.dropna(subset=["kickoff_dt"]).sort_values("kickoff_dt", kind="mergesort")
 
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=8)
+TEST_WEEKS = 6 # test set - all kickoffs within final 6 weeks 
+test_cutoff = training_df["kickoff_dt"].max() - pd.Timedelta(weeks=TEST_WEEKS)
+test_df = training_df[training_df["kickoff_dt"] >= test_cutoff]
+
+train_df = training_df[training_df["kickoff_dt"] < test_cutoff]
+
+X_train, y_train = train_df[features], train_df[targets]
+X_test, y_test = test_df[features], test_df[targets]
 
 # use BayesSearchCV to find best hyper parameters for the model
 search_space     = {
@@ -76,7 +86,8 @@ multi_output_model = MultiOutputRegressor(xgb_reg)
 
 opt = BayesSearchCV(
     multi_output_model,
-    search_space, cv=5,
+    search_space, 
+    cv=TimeSeriesSplit(n_splits=5),
     n_iter=50,
     scoring="neg_mean_absolute_error",
     random_state=8,
@@ -85,26 +96,30 @@ opt = BayesSearchCV(
 
 opt.fit(X_train, y_train)
 
-# use the best params found along with early stopping rounds to get final model
+# use the best params found to get model
 best_params = {k.replace('estimator__', ''): v for k, v in opt.best_params_.items()}
 
-final_model = xgb.XGBRegressor(
+model = xgb.XGBRegressor(
     **best_params,
     objective='count:poisson',
     random_state=8,
     n_jobs=-1,
 )
 
-final_model = MultiOutputRegressor(final_model)
+model = MultiOutputRegressor(model)
 
-final_model.fit(X_train, y_train,)
+model.fit(X_train, y_train)
 
-preds = final_model.predict(X_test)
+preds = model.predict(X_test)
 mae = mean_absolute_error(y_test, preds)
 r2 = r2_score(y_test, preds)
 
 print(f"mae: {mae}")
 print(f"r2:  {r2}")
+
+# add the test split back in for the final model
+final_model = clone(model) 
+final_model.fit(pd.concat([X_train, X_test]), pd.concat([y_train, y_test]))
 
 # save model
 model_dir = os.path.join(script_dir, "..", "models")
