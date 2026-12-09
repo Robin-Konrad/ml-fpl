@@ -1,4 +1,7 @@
+"""Builds the current season dataset used for predictions, from the FPL API and the FPL Core Insights github repo"""
+
 import pandas as pd
+import numpy as np
 import requests
 import os
 import io
@@ -8,13 +11,12 @@ import gc
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
-def run_pipeline():
+def run_pipeline(SEASON):
     # rate limiter for parallel api requests
     rate_lock = Lock()
     last_request_time = [0]
 
-    SEASON = "2025-2026"
-    REFRESH_CACHE = True 
+    REFRESH_CACHE = True   # true: overwrite cache,   false: read from players cache 
 
     # MERGE CURRENT SEASON DATA FROM OFFICIAL FPL API AND OLBAUDAY FPL CORE INSIGHTS GITHUB INTO ONE MASTER CSV TO USE SO I HAVE MAXIMUM DATA
 
@@ -36,11 +38,12 @@ def run_pipeline():
     url = "https://fantasy.premierleague.com/api/bootstrap-static/"
     fpl_static = session.get(url).json()
 
-    current_gw = 0
-    for event in fpl_static["events"]:    # current gameweek
-        if event.get("is_current") is True:
-            current_gw = event["id"]
-            break
+    # get last finished gameweek
+    last_finished_gw = 0
+    for event in fpl_static["events"]:
+        if event["finished"]:
+            if event["id"] > last_finished_gw:
+                last_finished_gw = event["id"]
 
     players_dict = {}   
     for player in fpl_static["elements"]:
@@ -69,46 +72,38 @@ def run_pipeline():
 
     teams_df = pd.DataFrame(fpl_static["teams"])
     code_to_id_dict = dict(zip(teams_df["code"], teams_df["id"]))
-    del teams_df
-    gc.collect()
 
     stats_dict = {} # player stats
     match_data_dict = {} # scores and elo etc
 
-    for gw in range(1, current_gw):
+    for gw in range(1, last_finished_gw + 1):
         # 1. Get Matches for this GW
         response = session.get(f"{github_url}/By Gameweek/GW{gw}/matches.csv")    
-        matches_df = pd.read_csv(io.StringIO(response.text))
-        
-        # add fpl team id's
-        matches_df["home_id"] = matches_df["home_team"].map(code_to_id_dict)
-        matches_df["away_id"] = matches_df["away_team"].map(code_to_id_dict)
-        
-        # match scores and elo
-        for m_row in matches_df.to_dict("records"):
-            if m_row["tournament"] != "prem":
+        matches_records = pd.read_csv(io.StringIO(response.text)).to_dict("records")
+
+        for m_row in matches_records:
+            if m_row["tournament"] != "prem":    # skip if not a premier league game
                 continue
             m_id = m_row.get("match_id")
             match_data_dict[m_id] = {
-                "home_id": m_row["home_id"],
-                "away_id": m_row["away_id"],
+                "home_id": code_to_id_dict.get(m_row["home_team"]),
+                "away_id": code_to_id_dict.get(m_row["away_team"]),
                 "home_score": m_row["home_score"],
                 "away_score": m_row["away_score"],
                 "home_team_elo": m_row["home_team_elo"],
                 "away_team_elo": m_row["away_team_elo"],
-                "home_xgc": m_row["away_expected_goals_xg"], 
-                "away_xgc": m_row["home_expected_goals_xg"]
+                "home_xgc": m_row["away_expected_goals_xg"],
+                "away_xgc": m_row["home_expected_goals_xg"],
             }
-        del matches_df  
-        gc.collect()
 
-        # player match stats
+        # get player match stats
+
         response = session.get(f"{github_url}/By Gameweek/GW{gw}/playermatchstats.csv")
         stats_df = pd.read_csv(io.StringIO(response.text))
         
-        # add match stats to dict with triple key
+        # add match stats to dict with triple key:  player id + gw + opponenet id (incase of double gameweek)
         for row in stats_df.to_dict("records"):
-            if row["match_id"] not in match_data_dict:   # not a prem game
+            if row["match_id"] not in match_data_dict:   # not a premier league game: skip
                 continue
 
             team = int(players_dict[row["player_id"]]["team_id"])
@@ -121,14 +116,10 @@ def run_pipeline():
             else:
                 opponent_id = h_id
 
-            key = row["player_id"], gw, int(opponent_id)  # each player match stat can be accessed by triple key:   player id + gw ( + opponenet id    incase of double gameweek)
+            key = row["player_id"], gw, int(opponent_id)  
             stats_dict[key] = row
-        
-        del stats_df  
-        gc.collect()
                 
     # merge fpl and github data
-    rows = []
 
     def fetch_player_data(player_id, cache_folder):
         cache_file = os.path.join(cache_folder, f"player_{player_id}.json")
@@ -152,8 +143,10 @@ def run_pipeline():
     # fetch players in parrallel
     rows = []
     with ThreadPoolExecutor(max_workers=10) as executor:
+
+        # create futures dict:  {Future object (promise for async task) : player_id}
         futures = {executor.submit(fetch_player_data, pid, cache_folder): pid 
-                for pid in players_dict.keys()}
+                for pid in players_dict.keys()}   
         
         for future in futures:
             player_id, history_data = future.result()
@@ -198,7 +191,8 @@ def run_pipeline():
                 # get strengths
                 f_info = fixture_dict[fixture_id]
                 if was_home:
-                    row["team_strength"] = f_info["a_diff"]
+                    # a_diff represents the difficulty for the away team, so the home teams strenght,  etc
+                    row["team_strength"] = f_info["a_diff"]    
                     row["opponent_strength"] = f_info["h_diff"]
                 else:
                     row["opponent_strength"] = f_info["a_diff"]
@@ -207,24 +201,24 @@ def run_pipeline():
                 # add advanced stats from github
                 key = (player_id, gameweek, int(opponent_id))
                 adv = stats_dict.get(key, {})
-                row["expected_goals"] = adv.get("xg", 0.0)
-                row["expected_assists"] = adv.get("xa", 0.0)
-                row["clearances"] = adv.get("clearances", 0)
-                row["blocks"] = adv.get("blocks", 0)
-                row["interceptions"] = adv.get("interceptions", 0)
-                row["tackles"] = adv.get("tackles", 0)
-                row["recoveries"] = adv.get("recoveries", 0)
-                row["tackles_won"] = adv.get("tackles_won", 0)
-                row["duels_won"] = adv.get("duels_won", 0)
-                row["aerial_duels_won"] = adv.get("aerial_duels_won", 0)
-                row["team_goals_conceded"] = adv.get("team_goals_conceded")
-                row["headed_clearances"] = adv.get("headed_clearances", 0)
-                row["duels_lost"] = adv.get("duels_lost", 0)
-                row["ground_duels_won"] = adv.get("ground_duels_won", 0)
-                row["fouls_committed"] = adv.get("fouls_committed", 0) 
-                row["sweeper_actions"] = adv.get("sweeper_actions", 0)
+                row["expected_goals"] = adv.get("xg", np.nan)
+                row["expected_assists"] = adv.get("xa", np.nan)
+                row["clearances"] = adv.get("clearances", np.nan)
+                row["blocks"] = adv.get("blocks", np.nan)
+                row["interceptions"] = adv.get("interceptions", np.nan)
+                row["tackles"] = adv.get("tackles", np.nan)
+                row["recoveries"] = adv.get("recoveries", np.nan)
+                row["tackles_won"] = adv.get("tackles_won", np.nan)
+                row["duels_won"] = adv.get("duels_won", np.nan)
+                row["aerial_duels_won"] = adv.get("aerial_duels_won", np.nan)
+                row["team_goals_conceded"] = adv.get("team_goals_conceded", np.nan)
+                row["headed_clearances"] = adv.get("headed_clearances", np.nan)
+                row["duels_lost"] = adv.get("duels_lost", np.nan)
+                row["ground_duels_won"] = adv.get("ground_duels_won", np.nan)
+                row["fouls_committed"] = adv.get("fouls_committed", np.nan)
+                row["sweeper_actions"] = adv.get("sweeper_actions", np.nan)
                 row["cbit"] = row["clearances"] + row["blocks"] + row["interceptions"] + row["tackles"]
-                row["cbirt"] = row["cbit"] + row["recoveries"]     
+                row["cbirt"] = row["cbit"] + row["recoveries"]   
 
                 # get team elos and expected goals conceded
                 m_info = match_data_dict.get(adv.get("match_id"), {})
@@ -241,6 +235,8 @@ def run_pipeline():
                 rows.append(row)
 
     df_master = pd.DataFrame(rows)
+    df_master["kickoff_time"] = pd.to_datetime(df_master["kickoff_time"])
+    df_master = df_master.sort_values(by=["player_id", "gameweek", "kickoff_time"])
 
     # calculate rolling stats
     last_6_metrics = [
@@ -279,7 +275,6 @@ def run_pipeline():
             "aerial_duels_won",   
             "fouls_committed",   
             "sweeper_actions",    
-            "goals_conceded",
             "team_goals_conceded"
         ]
 
@@ -311,17 +306,6 @@ def run_pipeline():
             lambda x: x.rolling(window=3, min_periods=1).sum()
         )
 
-
-    df_master["kickoff_time"] = pd.to_datetime(df_master["kickoff_time"])
-    df_master = df_master.sort_values(by=["player_id", "gameweek"])
-    df_master.fillna(0, inplace=True)
-
     # save master data csv
     output_path = os.path.join(data_folder, f"master_{SEASON}_data.csv")
     df_master.to_csv(output_path, index=False)
-
-    del df_master
-    del rows
-    del stats_dict
-    del match_data_dict
-    gc.collect()

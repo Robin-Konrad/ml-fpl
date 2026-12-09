@@ -1,3 +1,5 @@
+"""Builds training datasets from historical seasons to train the XGBoost models."""
+
 import pandas as pd
 import os
 import numpy as np
@@ -37,7 +39,7 @@ df = pd.concat(all_seasons, ignore_index=True)
 
 # clean up
 df["kickoff_time"] = pd.to_datetime(df["kickoff_time"])
-df["player_season_id"] = df["name"] + "_" + df["season_id"]  # create unique player-season id for each season
+df["player_season_id"] = df["element"] + "_" + df["season_id"]  # create unique player-season id for each season
 pos_map = {"GK": 1, "GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
 df["position_id"] = df["position"].map(pos_map)   # change position strings to int
 

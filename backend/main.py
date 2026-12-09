@@ -5,7 +5,6 @@ from ml_pipeline.build_master_dataset import run_pipeline
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from apscheduler.schedulers.background import BackgroundScheduler
-import os
 import requests
 import logging
 from typing import Literal
@@ -17,9 +16,10 @@ PLAYERS = []
 CURRENT_GW = None
 TEAM_NAMES_MAP = {}  
 POS_MAP = {}        
+CURRENT_SEASON = "2026-2027"
 
 # DEMO MODE - during Premier Leauge offseason freeze gw at 34 and disable scheduled data updates
-OFFSEASON_DEMO_MODE = True
+OFFSEASON_DEMO_MODE = False
 
 def get_actual_fpl_gw():
     # set pos and team name maps once on initializaion
@@ -66,10 +66,10 @@ def check_and_update_data():
         logger.info("Triggering master dataset rebuild...")
         
         try:
-            run_pipeline() 
+            run_pipeline(CURRENT_SEASON) 
             logger.info("Dataset rebuild complete.")
 
-            new_players, new_gw = generate_predictions()
+            new_players, new_gw = generate_predictions(CURRENT_SEASON, OFFSEASON_DEMO_MODE)
             
             PLAYERS = new_players
             CURRENT_GW = new_gw
@@ -90,7 +90,7 @@ async def lifespan(app: FastAPI):
     logger.info("Startup: Populating Team/Position structures...")
     get_actual_fpl_gw()
     logger.info("Startup: Loading initial predictions...")
-    PLAYERS, CURRENT_GW = generate_predictions()
+    PLAYERS, CURRENT_GW = generate_predictions(CURRENT_SEASON, OFFSEASON_DEMO_MODE)
     logger.info(f"Startup Complete. Data loaded for GW {CURRENT_GW}")
 
     scheduler = BackgroundScheduler()
