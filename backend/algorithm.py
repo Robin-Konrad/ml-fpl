@@ -1,5 +1,5 @@
 import pulp
-from ml_pipeline.predict import generate_predictions
+
 # lp algorithm using pulp to build best expected points team
 # constraints:
 # 1.  100m budget  (82m for starting 11,  18m for 4 bench players)              

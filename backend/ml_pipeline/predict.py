@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 import requests
 import os
 import pickle
@@ -7,7 +8,7 @@ import gc
 from classes.player import Player 
 from classes.fixture import Fixture
 
-def generate_predictions(season="2025-2026"):
+def generate_predictions(SEASON="2026-2027", OFFSEASON_DEMO_MODE=False):
     script_dir = os.path.dirname(os.path.abspath(__file__))
     root_dir = os.path.dirname(script_dir)
     data_folder = os.path.join(root_dir, "data")
@@ -28,13 +29,12 @@ def generate_predictions(season="2025-2026"):
     
     # DEMO MODE OVERRIDE
     # set to GW 34 during the Premier League off season so there are always 5 fixtures left (up to last gamweek 38) to demo the models
-    OFFSEASON_DEMO_MODE = True 
     if OFFSEASON_DEMO_MODE:
         current_gw = 34
 
     # make a dict converting team id to elo for current gameweek,  and a dict for storing players by team later
     current_team_elos = {}
-    url = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/2025-2026/By Gameweek/GW{current_gw}/teams.csv"
+    url = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/{SEASON}/By Gameweek/GW{current_gw}/teams.csv"
     response = session.get(url)
     df = pd.read_csv(io.StringIO(response.text))
     current_team_elos = dict(zip(df["id"], df["elo"]))
@@ -66,11 +66,11 @@ def generate_predictions(season="2025-2026"):
                 player_dict_by_team[a_id][player].fixtures[i].append(away_fixture)
 
     # load in master df
-    df_path = os.path.join(data_folder, f"master_{season}_data.csv")
+    df_path = os.path.join(data_folder, f"master_{SEASON}_data.csv")
     df = pd.read_csv(df_path) 
 
     # reduce dataframe to only current state of player 
-    df = df.sort_values("gameweek").groupby("player_id").last()
+    df = df.sort_values("gameweek").groupby("player_id").tail(1).set_index("player_id")
 
     # get models I created
     with open("models/fpl_xgboost.pkl", "rb") as f:
@@ -141,7 +141,6 @@ def generate_predictions(season="2025-2026"):
         for p_id in player_dict_by_team[team_id]:
             player = player_dict_by_team[team_id][p_id]
             player_list.append(player)
-
             if p_id in df.index:
                 stat_row = df.loc[p_id]
                 player.last_6 = {m: float(stat_row[f"last_6_{m}"]) for m in last_6_metrics}
@@ -152,9 +151,5 @@ def generate_predictions(season="2025-2026"):
                 player.last_3 = {m: 0.0 for m in last_3_metrics}
 
             player.predict_points(base_model, defcon_model)
-    # cleanup
-    del df
-    del base_model
-    del defcon_model
-    gc.collect()
+            player.gw_xp = [0.0 if pd.isna(x) or np.isinf(x) else float(x) for x in player.gw_xp]
     return player_list, current_gw
