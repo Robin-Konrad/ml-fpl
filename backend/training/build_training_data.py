@@ -38,6 +38,7 @@ def build_base_training_data():
     df = pd.concat(all_seasons, ignore_index=True)
 
     # clean up
+    df = df.drop_duplicates(subset=["season_id", "element", "fixture"], keep="first")
     df["kickoff_time"] = pd.to_datetime(df["kickoff_time"])
     df["player_season_id"] = df["element"].astype(str) + "_" + df["season_id"]  # create unique player-season id for each season
     pos_map = {"GK": 1, "GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
