@@ -161,6 +161,7 @@ def run_pipeline(SEASON):
                     "opponent_id": opponent_id,
                     "value": match["value"],
                     "total_points": match["total_points"],
+                    "defensive_contribution": match["defensive_contribution"],
                     "minutes": match["minutes"],
                     "goals_scored": match["goals_scored"],
                     "assists": match["assists"],
@@ -227,6 +228,12 @@ def run_pipeline(SEASON):
                 rows.append(row)
 
     df_master = pd.DataFrame(rows)
+
+    # remove defcon points
+    threshold = df_master["position"].map({2: 10, 3: 12, 4: 12})
+    df_master.loc[df_master["defensive_contribution"] >= threshold, "total_points"] -= 2
+
+    # sort rows
     df_master["kickoff_time"] = pd.to_datetime(df_master["kickoff_time"])
     df_master = df_master.sort_values(by=["player_id", "gameweek", "kickoff_time"])
 

@@ -44,6 +44,10 @@ def build_base_training_data():
     pos_map = {"GK": 1, "GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
     df["position_id"] = df["position"].map(pos_map)   # change position strings to int
 
+    # remove the 2 defcon points from this base model training dataset
+    threshold = df["position"].map({"DEF": 10, "MID": 12, "FWD": 12})
+    df.loc[df["defensive_contribution"] >= threshold, "total_points"] -= 2
+
     # get rolling totals,   last 3  and last 6
     df = df.sort_values(by=["player_season_id", "kickoff_time"])
     grouped = df.groupby("player_season_id")
