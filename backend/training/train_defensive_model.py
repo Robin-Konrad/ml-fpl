@@ -1,3 +1,5 @@
+"""Trains the multi output XGBoost model for expected defensive contribution metrics"""
+
 import pandas as pd
 import xgboost as xgb
 from sklearn.model_selection import TimeSeriesSplit

@@ -1,3 +1,5 @@
+"""Trains the base XGBoost model for expected points"""
+
 import pandas as pd
 import xgboost as xgb
 from sklearn.model_selection import TimeSeriesSplit

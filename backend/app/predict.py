@@ -1,3 +1,5 @@
+"""generate predicitons for each player using the XGBoost models"""
+
 import pandas as pd
 import numpy as np
 import requests

@@ -1,3 +1,5 @@
+"""FastAPI backend serving player predictions, squad optimization, and scheduled gameweek updates."""
+
 from fastapi import FastAPI, HTTPException
 from app.optimizer import solve_best_team
 from app.predict import generate_predictions
