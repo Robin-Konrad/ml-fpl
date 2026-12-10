@@ -68,7 +68,7 @@ def generate_predictions():
     df = pd.read_csv(MASTER_CSV) 
 
     # reduce dataframe to only current state of player 
-    df = df.sort_values("gameweek").groupby("player_id").tail(1).set_index("player_id")
+    df = df.sort_values("kickoff_time").groupby("player_id").tail(1).set_index("player_id")
 
     # get models I created
     with open(BASE_MODEL_PATH, "rb") as f:
@@ -145,8 +145,8 @@ def generate_predictions():
                 player.last_3 = {m: float(stat_row[f"last_3_{m}"]) for m in last_3_metrics}
             else:
                 # new player with no stats
-                player.last_6 = {m: 0.0 for m in last_6_metrics}
-                player.last_3 = {m: 0.0 for m in last_3_metrics}
+                player.last_6 = {m: np.nan for m in last_6_metrics}
+                player.last_3 = {m: np.nan for m in last_3_metrics}
 
             player.predict_points(base_model, defcon_model)
             player.gw_xp = [0.0 if pd.isna(x) or np.isinf(x) else float(x) for x in player.gw_xp]
