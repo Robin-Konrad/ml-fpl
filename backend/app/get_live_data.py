@@ -7,29 +7,21 @@ import os
 import io
 import time
 import json
-import gc
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
+from config import REFRESH_CACHE, LIVE_DIR, PLAYER_CACHE_DIR, MASTER_CSV
 
 def run_pipeline(SEASON):
     # rate limiter for parallel api requests
     rate_lock = Lock()
     last_request_time = [0]
 
-    REFRESH_CACHE = True   # true: overwrite cache,   false: read from players cache 
-
     # MERGE CURRENT SEASON DATA FROM OFFICIAL FPL API AND OLBAUDAY FPL CORE INSIGHTS GITHUB INTO ONE MASTER CSV TO USE SO I HAVE MAXIMUM DATA
 
-    # cache path setup 
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.dirname(script_dir)
-    data_folder = os.path.join(root_dir, "data")
-    cache_folder = os.path.join(root_dir, "player_cache")
-
-    if not os.path.exists(data_folder):
-        os.makedirs(data_folder)
-    if not os.path.exists(cache_folder):
-        os.makedirs(cache_folder)
+    if not os.path.exists(LIVE_DIR):
+        os.makedirs(LIVE_DIR)
+    if not os.path.exists(PLAYER_CACHE_DIR):
+        os.makedirs(PLAYER_CACHE_DIR)
 
     session = requests.Session()
     session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; ml_fpl/1.0; +https://github.com/Robin3880/ml-fpl)"})
@@ -145,7 +137,7 @@ def run_pipeline(SEASON):
     with ThreadPoolExecutor(max_workers=10) as executor:
 
         # create futures dict:  {Future object (promise for async task) : player_id}
-        futures = {executor.submit(fetch_player_data, pid, cache_folder): pid 
+        futures = {executor.submit(fetch_player_data, pid, PLAYER_CACHE_DIR): pid 
                 for pid in players_dict.keys()}   
         
         for future in futures:
@@ -239,7 +231,7 @@ def run_pipeline(SEASON):
     df_master = df_master.sort_values(by=["player_id", "gameweek", "kickoff_time"])
 
     # calculate rolling stats
-    last_6_metrics = [
+    last_10_metrics = [
             "minutes", 
             "total_points", 
             "expected_goals", 
@@ -294,10 +286,10 @@ def run_pipeline(SEASON):
         "recoveries",
     ]
 
-    # Calculate Rolling 6
-    for metric in last_6_metrics:
-        df_master[f"last_6_{metric}"] = df_master.groupby("player_id")[metric].transform(
-            lambda x: x.rolling(window=6, min_periods=1).sum()
+    # Calculate Rolling 10
+    for metric in last_10_metrics:
+        df_master[f"last_10_{metric}"] = df_master.groupby("player_id")[metric].transform(
+            lambda x: x.rolling(window=10, min_periods=1).sum()
         )
 
     # Calculate Rolling 3
@@ -307,5 +299,4 @@ def run_pipeline(SEASON):
         )
 
     # save master data csv
-    output_path = os.path.join(data_folder, f"master_{SEASON}_data.csv")
-    df_master.to_csv(output_path, index=False)
+    df_master.to_csv(MASTER_CSV, index=False)

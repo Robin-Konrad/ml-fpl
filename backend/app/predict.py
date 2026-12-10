@@ -5,14 +5,11 @@ import os
 import pickle
 import io
 import gc
-from classes.player import Player 
-from classes.fixture import Fixture
+from app.classes.player import Player 
+from app.classes.fixture import Fixture
+from config import CURRENT_SEASON, OFFSEASON_DEMO_MODE, MASTER_CSV, BASE_MODEL_PATH, DEFENSIVE_MODEL_PATH
 
-def generate_predictions(SEASON="2026-2027", OFFSEASON_DEMO_MODE=False):
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.dirname(script_dir)
-    data_folder = os.path.join(root_dir, "data")
-
+def generate_predictions():
     session = requests.Session()
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (compatible; ml_fpl/1.0; +https://github.com/Robin3880/ml-fpl)",
@@ -34,7 +31,7 @@ def generate_predictions(SEASON="2026-2027", OFFSEASON_DEMO_MODE=False):
 
     # make a dict converting team id to elo for current gameweek,  and a dict for storing players by team later
     current_team_elos = {}
-    url = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/{SEASON}/By Gameweek/GW{current_gw}/teams.csv"
+    url = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/{CURRENT_SEASON}/By Gameweek/GW{current_gw}/teams.csv"
     response = session.get(url)
     df = pd.read_csv(io.StringIO(response.text))
     current_team_elos = dict(zip(df["id"], df["elo"]))
@@ -66,17 +63,16 @@ def generate_predictions(SEASON="2026-2027", OFFSEASON_DEMO_MODE=False):
                 player_dict_by_team[a_id][player].fixtures[i].append(away_fixture)
 
     # load in master df
-    df_path = os.path.join(data_folder, f"master_{SEASON}_data.csv")
-    df = pd.read_csv(df_path) 
+    df = pd.read_csv(MASTER_CSV) 
 
     # reduce dataframe to only current state of player 
     df = df.sort_values("gameweek").groupby("player_id").tail(1).set_index("player_id")
 
     # get models I created
-    with open("models/fpl_xgboost.pkl", "rb") as f:
+    with open(BASE_MODEL_PATH, "rb") as f:
         base_model = pickle.load(f)
 
-    with open("models/fpl_defcon_xgboost.pkl", "rb") as f:
+    with open(DEFENSIVE_MODEL_PATH, "rb") as f:
         defcon_model = pickle.load(f)
 
     # define metrics used for predictions
