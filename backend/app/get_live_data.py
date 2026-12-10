@@ -231,7 +231,7 @@ def run_pipeline(SEASON):
     df_master = df_master.sort_values(by=["player_id", "gameweek", "kickoff_time"])
 
     # calculate rolling stats
-    last_10_metrics = [
+    last_6_metrics = [
             "minutes", 
             "total_points", 
             "expected_goals", 
@@ -286,10 +286,10 @@ def run_pipeline(SEASON):
         "recoveries",
     ]
 
-    # Calculate Rolling 10
-    for metric in last_10_metrics:
-        df_master[f"last_10_{metric}"] = df_master.groupby("player_id")[metric].transform(
-            lambda x: x.rolling(window=10, min_periods=1).sum()
+    # Calculate Rolling 6
+    for metric in last_6_metrics:
+        df_master[f"last_6_{metric}"] = df_master.groupby("player_id")[metric].transform(
+            lambda x: x.rolling(window=6, min_periods=1).sum()
         )
 
     # Calculate Rolling 3
