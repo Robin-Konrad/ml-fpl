@@ -1,3 +1,5 @@
+"""using the pulp library to calculate the squad and bench's with the maximum predicted expected points."""
+
 import pulp
 
 # lp algorithm using pulp to build best expected points team

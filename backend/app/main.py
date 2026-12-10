@@ -1,13 +1,16 @@
+"""FastAPI backend serving player predictions, squad optimization, and scheduled gameweek updates."""
+
 from fastapi import FastAPI, HTTPException
-from algorithm import solve_best_team
-from ml_pipeline.predict import generate_predictions
-from ml_pipeline.build_master_dataset import run_pipeline
+from app.optimizer import solve_best_team
+from app.predict import generate_predictions
+from app.get_live_data import run_pipeline
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from apscheduler.schedulers.background import BackgroundScheduler
 import requests
 import logging
 from typing import Literal
+from config import CURRENT_SEASON, OFFSEASON_DEMO_MODE
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -16,10 +19,6 @@ PLAYERS = []
 CURRENT_GW = None
 TEAM_NAMES_MAP = {}  
 POS_MAP = {}        
-CURRENT_SEASON = "2026-2027"
-
-# DEMO MODE - during Premier Leauge offseason freeze gw at 34 and disable scheduled data updates
-OFFSEASON_DEMO_MODE = False
 
 def get_actual_fpl_gw():
     # set pos and team name maps once on initializaion
@@ -69,7 +68,7 @@ def check_and_update_data():
             run_pipeline(CURRENT_SEASON) 
             logger.info("Dataset rebuild complete.")
 
-            new_players, new_gw = generate_predictions(CURRENT_SEASON, OFFSEASON_DEMO_MODE)
+            new_players, new_gw = generate_predictions()
             
             PLAYERS = new_players
             CURRENT_GW = new_gw
@@ -90,7 +89,7 @@ async def lifespan(app: FastAPI):
     logger.info("Startup: Populating Team/Position structures...")
     get_actual_fpl_gw()
     logger.info("Startup: Loading initial predictions...")
-    PLAYERS, CURRENT_GW = generate_predictions(CURRENT_SEASON, OFFSEASON_DEMO_MODE)
+    PLAYERS, CURRENT_GW = generate_predictions()
     logger.info(f"Startup Complete. Data loaded for GW {CURRENT_GW}")
 
     scheduler = BackgroundScheduler()

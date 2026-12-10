@@ -113,7 +113,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # run local fastapi server (accessible on http://localhost:8000/docs/)
-python -m uvicorn main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 ### React Frontend Setup 
 
