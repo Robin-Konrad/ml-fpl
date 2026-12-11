@@ -5,11 +5,9 @@ import numpy as np
 import requests
 import os
 import pickle
-import io
-import gc
 from app.classes.player import Player 
 from app.classes.fixture import Fixture
-from config import CURRENT_SEASON, OFFSEASON_DEMO_MODE, MASTER_CSV, BASE_MODEL_PATH, DEFENSIVE_MODEL_PATH
+from config import OFFSEASON_DEMO_MODE, MASTER_CSV, BASE_MODEL_PATH, DEFENSIVE_MODEL_PATH
 
 def generate_predictions():
     session = requests.Session()
@@ -31,19 +29,10 @@ def generate_predictions():
     if OFFSEASON_DEMO_MODE:
         current_gw = 34
 
-    # make a dict converting team id to elo for current gameweek,  and a dict for storing players by team later
-    current_team_elos = {}
-    url = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/{CURRENT_SEASON}/By Gameweek/GW{current_gw}/teams.csv"
-    response = session.get(url)
-    df = pd.read_csv(io.StringIO(response.text))
-    current_team_elos = dict(zip(df["id"], df["elo"]))
-    player_dict_by_team = {team_id: {} for team_id in df["id"]}
-    del df  # free memory immediately
-    gc.collect()
-
     # for each player, create Player class instance  
     url = "https://fantasy.premierleague.com/api/bootstrap-static/"
     data = session.get(url).json()
+    player_dict_by_team = {team["id"]: {} for team in data["teams"]}  # dict for storing players by team
     for player in data["elements"]:
         player_dict_by_team[player["team"]][player["id"]] = Player(player)
 
@@ -55,8 +44,8 @@ def generate_predictions():
             i = f["event"] - current_gw
             h_id = f["team_h"]
             a_id = f["team_a"]
-            home_fixture = Fixture(f["team_a_difficulty"], f["team_h_difficulty"], current_team_elos[h_id], current_team_elos[a_id], 1)
-            away_fixture = Fixture(f["team_h_difficulty"], f["team_a_difficulty"], current_team_elos[a_id], current_team_elos[h_id], 0)
+            home_fixture = Fixture(f["team_a_difficulty"], f["team_h_difficulty"], 1)
+            away_fixture = Fixture(f["team_h_difficulty"], f["team_a_difficulty"], 0)
 
             for player in player_dict_by_team[h_id]:
                 player_dict_by_team[h_id][player].fixtures[i].append(home_fixture)
@@ -101,20 +90,9 @@ def generate_predictions():
         "ict_index",
         "cbit",
         "cbirt",
-        "clearances",
-        "blocks",
-        "interceptions",
+        "clearances_blocks_interceptions",
         "tackles",
-        "recoveries",           
-        "tackles_won",       
-        "headed_clearances", 
-        "duels_won",          
-        "duels_lost",        
-        "ground_duels_won",  
-        "aerial_duels_won",   
-        "fouls_committed",   
-        "sweeper_actions",    
-        "team_goals_conceded"
+        "recoveries"
     ]
 
     last_3_metrics = [   
@@ -126,9 +104,7 @@ def generate_predictions():
         "bps",
         "cbit",
         "cbirt",
-        "clearances",
-        "blocks",
-        "interceptions",
+        "clearances_blocks_interceptions",
         "tackles",
         "recoveries",
     ]

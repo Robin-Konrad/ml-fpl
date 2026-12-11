@@ -65,7 +65,7 @@ def check_and_update_data():
         logger.info("Triggering master dataset rebuild...")
         
         try:
-            run_pipeline(CURRENT_SEASON) 
+            run_pipeline() 
             logger.info("Dataset rebuild complete.")
 
             new_players, new_gw = generate_predictions()
