@@ -172,8 +172,6 @@ def run_pipeline():
             "influence", 
             "threat", 
             "ict_index",
-            "cbit",
-            "cbirt",
             "clearances_blocks_interceptions",
             "tackles",
             "recoveries"
@@ -186,8 +184,6 @@ def run_pipeline():
         "expected_assists", 
         "saves",           
         "bps",
-        "cbit",
-        "cbirt",
         "clearances_blocks_interceptions",
         "tackles",
         "recoveries",

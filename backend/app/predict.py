@@ -88,8 +88,6 @@ def generate_predictions():
         "influence", 
         "threat", 
         "ict_index",
-        "cbit",
-        "cbirt",
         "clearances_blocks_interceptions",
         "tackles",
         "recoveries"
@@ -102,8 +100,6 @@ def generate_predictions():
         "expected_assists", 
         "saves",           
         "bps",
-        "cbit",
-        "cbirt",
         "clearances_blocks_interceptions",
         "tackles",
         "recoveries",

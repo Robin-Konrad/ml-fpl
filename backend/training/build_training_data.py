@@ -125,20 +125,17 @@ def build_defensive_training_data():
     df = df[(df["position_id"] == 2) | (df["position_id"] == 3)]
     df = df.dropna(subset=["opponent_strength", "team_strength"])
 
-    # add cbit (for defenders) and cbirt (for midfielders and forwards) as features
+    # add cbit (the target tobe predicted along with recoveries)
     df["cbit"] = (
         df["clearances_blocks_interceptions"] + 
         df["tackles"]
     )
-    df["cbirt"] = df["cbit"] + df["recoveries"]
 
     # get rolling totals,   last 3  and last 6
     df = df.sort_values(by=["player_season_id", "kickoff_time"])
     grouped = df.groupby("player_season_id")
 
     metrics = [
-        "cbit",
-        "cbirt",
         "clearances_blocks_interceptions",
         "tackles",
         "recoveries",         
@@ -147,8 +144,6 @@ def build_defensive_training_data():
     ]
 
     key_metrics = [   # will be used to get recent form
-        "cbit",
-        "cbirt",
         "clearances_blocks_interceptions",
         "tackles",
         "recoveries",
