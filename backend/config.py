@@ -19,10 +19,6 @@ SEASONS = [    # seasons fetched in training/fetch_historical_data.py  (start wi
     "2025-26"
 ] 
 
-DEFENSIVE_SEASONS = [ # seasons fetched in training/fetch_historical_data.py  (start with 24-25 as this is the first season with xa and xg)
-    "2024-2025"
-]
-
 
 
 # -------- directory paths --------

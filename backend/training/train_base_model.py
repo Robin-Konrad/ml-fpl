@@ -17,7 +17,7 @@ def train_base_model():
 
     # prepare data/features and split using scikitlearn
     features = [
-        "opponent_difficulty",
+        "opponent_strength",
         "team_strength",
         "was_home",
         "position_id",

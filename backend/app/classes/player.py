@@ -59,36 +59,19 @@ class Player:
                 
                 # predict defensive contributions
                 features = [
-                    fixture.opponent_elo,
-                    fixture.team_elo,
+                    fixture.opponent_strength,
+                    fixture.team_strength,
                     int(fixture.was_home),
-                    self.position, 
-                    self.last_6["cbit"], 
-                    self.last_6["cbirt"],
-                    self.last_6["clearances"], 
-                    self.last_6["blocks"], 
-                    self.last_6["interceptions"], 
-                    self.last_6["tackles"], 
+                    self.position,
+                    self.last_6["clearances_blocks_interceptions"],
+                    self.last_6["tackles"],
                     self.last_6["recoveries"],
-                    self.last_6["minutes"], 
-                    self.last_6["tackles_won"], 
-                    self.last_6["headed_clearances"],
-                    self.last_6["duels_won"], 
-                    self.last_6["duels_lost"], 
-                    self.last_6["ground_duels_won"], 
-                    self.last_6["aerial_duels_won"], 
-                    self.last_6["fouls_committed"], 
-                    self.last_6["sweeper_actions"],
-                    self.last_6["goals_conceded"], 
-                    self.last_6["team_goals_conceded"],
-                    self.last_3["cbit"],
-                    self.last_3["cbirt"],
-                    self.last_3["clearances"],
-                    self.last_3["blocks"],
-                    self.last_3["interceptions"],
+                    self.last_6["minutes"],
+                    self.last_6["goals_conceded"],
+                    self.last_3["clearances_blocks_interceptions"],
                     self.last_3["tackles"],
                     self.last_3["recoveries"],
-                    self.last_3["minutes"] 
+                    self.last_3["minutes"]
                 ]
                 results = defcon_model.predict([features])[0]
                 xcbit = results[0]

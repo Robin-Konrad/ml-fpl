@@ -3,9 +3,7 @@
 import pandas as pd
 import os
 import numpy as np
-import io
-import requests
-from config import RAW_PLAYER_DIR, RAW_FIXTURE_DIR, RAW_DEFENSIVE_DIR, TRAINING_DIR, BASE_TRAINING_CSV, DEFENSIVE_TRAINING_CSV
+from config import RAW_PLAYER_DIR, RAW_FIXTURE_DIR, TRAINING_DIR, BASE_TRAINING_CSV, DEFENSIVE_TRAINING_CSV
 
 
 def build_base_training_data():
@@ -29,7 +27,7 @@ def build_base_training_data():
         fixtures_df = fixtures_df[["id", "team_h_difficulty", "team_a_difficulty"]]
 
         season_df = season_df.merge(fixtures_df, left_on="fixture", right_on="id", how="left")
-        season_df["opponent_difficulty"] = np.where(season_df["was_home"] == True, season_df["team_h_difficulty"], season_df["team_a_difficulty"])
+        season_df["opponent_strength"] = np.where(season_df["was_home"] == True, season_df["team_h_difficulty"], season_df["team_a_difficulty"])
         season_df["team_strength"] = np.where(season_df["was_home"] == True, season_df["team_a_difficulty"], season_df["team_h_difficulty"])
         season_df.drop(columns=["id", "team_h_difficulty", "team_a_difficulty"], inplace=True)
 
@@ -93,80 +91,60 @@ def build_defensive_training_data():
     df = pd.DataFrame()
     all_seasons = []
 
-    for filename in os.listdir(RAW_DEFENSIVE_DIR):
+    for filename in os.listdir(RAW_PLAYER_DIR):
         # get season player data df and add season id
-        file_path = os.path.join(RAW_DEFENSIVE_DIR, filename)
+        file_path = os.path.join(RAW_PLAYER_DIR, filename)
         season_df = pd.read_csv(file_path, on_bad_lines="skip")
-        season_id = filename.replace("_defensive.csv", "").replace(".csv", "")
+        season_id = filename.replace(".csv", "")
+
+        if season_id < "2025-26":   # defensive stats only exist from 2025-26 onwards in vaastavs repo
+            continue
+
         season_df["season_id"] = season_id
 
-        # add fixture difficulty  (get fixtures from defensive stats inclusive github as different format to main data)
-        url_fixtures = f"https://raw.githubusercontent.com/olbauday/FPL-Core-Insights/refs/heads/main/data/{season_id}/matches/matches.csv"
-        response = requests.get(url_fixtures)
-        fixtures_df = pd.read_csv(io.StringIO(response.text))
-        fixtures_df = fixtures_df[["match_id", "home_team_elo", "away_team_elo", "home_team", "kickoff_time"]]
+        # add fixture difficulty
+        file_path = os.path.join(RAW_FIXTURE_DIR, f"{season_id}_fixtures.csv")
+        fixtures_df = pd.read_csv(file_path)
+        fixtures_df = fixtures_df[["id", "team_h_difficulty", "team_a_difficulty"]]
 
-        season_df = season_df.merge(fixtures_df, left_on="match_id", right_on="match_id", how="left")
-
-        season_df["was_home"] = np.where(season_df["home_team"] == season_df["team_code"], 1, 0)
-
-        season_df["opponent_difficulty"] = np.where(season_df["was_home"] == True, season_df["away_team_elo"], season_df["home_team_elo"])
-        season_df["team_strength"] = np.where(season_df["was_home"] == True, season_df["home_team_elo"], season_df["away_team_elo"])
+        season_df = season_df.merge(fixtures_df, left_on="fixture", right_on="id", how="left")
+        season_df["opponent_strength"] = np.where(season_df["was_home"] == True, season_df["team_h_difficulty"], season_df["team_a_difficulty"])
+        season_df["team_strength"] = np.where(season_df["was_home"] == True, season_df["team_a_difficulty"], season_df["team_h_difficulty"])
+        season_df.drop(columns=["id", "team_h_difficulty", "team_a_difficulty"], inplace=True)
 
         all_seasons.append(season_df)
 
     df = pd.concat(all_seasons, ignore_index=True)
-    df = df.rename(columns={"minutes_played": "minutes"})
 
     # clean up
-    df["kickoff_time"] = pd.to_datetime(df["kickoff_time"], format="mixed")
-    df["player_season_id"] = df["player_id"].astype(str) + "_" + df["season_id"]  # create unique player-season id for each season
-    pos_map = {"Goalkeeper": 1, "Defender": 2, "Midfielder": 3, "Forward": 4}
+    df = df.drop_duplicates(subset=["season_id", "element", "fixture"], keep="first")
+    df["kickoff_time"] = pd.to_datetime(df["kickoff_time"])
+    df["player_season_id"] = df["element"].astype(str) + "_" + df["season_id"]  # create unique player-season id for each season
+    pos_map = {"GK": 1, "GKP": 1, "DEF": 2, "MID": 3, "FWD": 4}
     df["position_id"] = df["position"].map(pos_map)   # change position strings to int
     df = df[(df["position_id"] == 2) | (df["position_id"] == 3)]
-    df = df.dropna(subset=["opponent_difficulty", "team_strength"])
+    df = df.dropna(subset=["opponent_strength", "team_strength"])
 
-    # Defenders: C.B.I.T
+    # add cbit (the target tobe predicted along with recoveries)
     df["cbit"] = (
-        df["clearances"] + 
-        df["blocks"] + 
-        df["interceptions"] + 
+        df["clearances_blocks_interceptions"] + 
         df["tackles"]
     )
-
-    df["cbirt"] = df["cbit"] + df["recoveries"]
 
     # get rolling totals,   last 3  and last 6
     df = df.sort_values(by=["player_season_id", "kickoff_time"])
     grouped = df.groupby("player_season_id")
 
     metrics = [
-        "cbit",
-        "cbirt",
-        "clearances",
-        "blocks",
-        "interceptions",
+        "clearances_blocks_interceptions",
         "tackles",
         "recoveries",         
         "minutes",   
-        "tackles_won",       
-        "headed_clearances", 
-        "duels_won",          
-        "duels_lost",        
-        "ground_duels_won",  
-        "aerial_duels_won",   
-        "fouls_committed",   
-        "sweeper_actions",    
-        "goals_conceded",
-        "team_goals_conceded"
+        "goals_conceded"
     ]
 
     key_metrics = [   # will be used to get recent form
-        "cbit",
-        "cbirt",
-        "clearances",
-        "blocks",
-        "interceptions",
+        "clearances_blocks_interceptions",
         "tackles",
         "recoveries",
         "minutes"
